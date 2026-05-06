@@ -1,16 +1,25 @@
 # =============================================================================
-# yolo_tracker.py — Threaded YOLOv8 Person Detection
+# yolo_tracker.py — Threaded YOLOv8 Person Detection (CUDA-accelerated)
 # =============================================================================
 # Runs YOLOv8 in a background thread so the main pipeline is never blocked.
-# Exposes the latest bounding box of the primary user via a thread-safe property.
+# Automatically uses GPU (CUDA) if available for faster inference.
 
 import threading
 import time
 import cv2
 import numpy as np
+import torch
 from ultralytics import YOLO
 
 import config
+
+# ── Device selection ──────────────────────────────────────────────────────────
+_DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+if _DEVICE == "cuda":
+    _GPU_NAME = torch.cuda.get_device_name(0)
+    print(f"[YOLOTracker] Using GPU: {_GPU_NAME} (CUDA {torch.version.cuda})")
+else:
+    print("[YOLOTracker] CUDA not available — falling back to CPU")
 
 
 class YOLOTracker:
@@ -26,10 +35,23 @@ class YOLOTracker:
     """
 
     def __init__(self):
-        self._model     = YOLO(config.YOLO_MODEL, verbose=False)
-        # Warm-up (avoids cold-start latency on first real frame)
-        self._model.predict(np.zeros((64, 64, 3), dtype=np.uint8),
-                            verbose=False, conf=config.YOLO_CONF, classes=[0])
+        self._model = YOLO(config.YOLO_MODEL, verbose=False)
+
+        # Move model to GPU if available and enable FP16 for ~2x faster inference
+        if _DEVICE == "cuda":
+            self._model.to(_DEVICE)
+            self._half = True   # FP16 half-precision
+        else:
+            self._half = False
+
+        # Warm-up on the target device — pre-loads CUDA kernels so no cold-start
+        print(f"[YOLOTracker] Warming up model on {_DEVICE.upper()}...")
+        self._model.predict(
+            np.zeros((64, 64, 3), dtype=np.uint8),
+            verbose=False, conf=config.YOLO_CONF, classes=[0],
+            device=_DEVICE, half=self._half,
+        )
+        print("[YOLOTracker] Warm-up done.")
 
         self._lock      = threading.Lock()
         self._bbox      = None          # (x1, y1, x2, y2) of primary user
@@ -115,6 +137,8 @@ class YOLOTracker:
                     classes=[0],        # class 0 = person
                     verbose=False,
                     imgsz=640,
+                    device=_DEVICE,
+                    half=self._half,    # FP16 on GPU = ~2x faster
                 )
             except Exception:
                 continue

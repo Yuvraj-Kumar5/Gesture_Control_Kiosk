@@ -80,8 +80,8 @@ class HandTracker:
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
 
         # Process in VIDEO mode (smoother, uses tracking state)
-        self._timestamp_ms += 33
-        detection = self._landmarker.detect_for_video(mp_image, self._timestamp_ms)
+        timestamp = int(time.time() * 1000)
+        detection = self._landmarker.detect_for_video(mp_image, timestamp)
 
         if not detection.hand_landmarks:
             return None

@@ -100,7 +100,7 @@ class KioskGestureController:
                     out.tracking      = True
                     out.jump_rejected = True
                     return out
-        
+
         self._miss_count = 0
         self._prev_raw_x = raw_sx
         self._prev_raw_y = raw_sy
@@ -130,10 +130,10 @@ class KioskGestureController:
         wrist = all_lm[0]
         middle_mcp = all_lm[9]
         hand_scale = _dist_px(wrist, middle_mcp)
-        
+
         tips = [8, 12, 16, 20] # index, middle, ring, pinky tips
         mcps = [5, 9, 13, 17]  # MCPs
-        
+
         # A simple fist metric: distance from tips to wrist, normalized by hand scale
         # For a fist, tips are close to the palm.
         avg_tip_dist = sum(_dist_px(all_lm[tip], wrist) for tip in tips) / len(tips)
@@ -141,7 +141,7 @@ class KioskGestureController:
         out.fist_val = fist_val
 
         self.prev_fist = self.is_fist
-        
+
         # Hysteresis for Fist (values need tuning: usually fist is < 1.8, open hand > 2.5)
         FIST_THRESHOLD_START = 1.8
         FIST_THRESHOLD_END = 2.2

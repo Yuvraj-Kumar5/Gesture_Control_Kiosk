@@ -3,6 +3,7 @@ import os
 import cv2
 import time
 import numpy as np
+import torch
 
 # Add parent to path
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -15,8 +16,9 @@ from gesture_controller import GestureController
 
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import QThread, pyqtSignal
-
 from ui_components import KioskUI
+from launcher import LauncherUI
+from atm_ui import ATMKioskUI
 
 def linear_transform(tip_x: int, tip_y: int) -> tuple[int, int]:
     """Simple linear mapping: camera coords (with margins) → screen coords."""
@@ -47,6 +49,11 @@ class TrackingThread(QThread):
         self.mouse = MouseController()
 
     def run(self):
+        _device = "cuda" if torch.cuda.is_available() else "cpu"
+        if _device == "cuda":
+            print(f"[Tracking] GPU: {torch.cuda.get_device_name(0)}")
+        else:
+            print("[Tracking] Running on CPU (no CUDA)")
         print("[Tracking] Starting camera thread...")
         cap = cv2.VideoCapture(config.CAMERA_INDEX, cv2.CAP_DSHOW)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, config.CAMERA_WIDTH)
@@ -130,25 +137,47 @@ class TrackingThread(QThread):
 
 def main():
     app = QApplication(sys.argv)
-    
-    # Start tracking thread
+
+    # Start tracking thread first so hand tracking is ready
     tracker = TrackingThread()
     tracker.start()
-    
-    # Start UI
-    window = KioskUI()
-    
-    # Connect signals
-    tracker.cursor_moved.connect(window.update_cursor)
-    tracker.cursor_click.connect(window.set_cursor_click)
-    tracker.cursor_progress.connect(window.set_cursor_progress)
-    tracker.scroll_gesture.connect(window.scroll_menu)
-    
-    window.show()
-    
+
+    # ── Show launcher ────────────────────────────────────────────────
+    launcher = LauncherUI()
+    tracker.cursor_moved.connect(launcher.update_cursor)
+    tracker.cursor_click.connect(launcher.set_cursor_click)
+    tracker.cursor_progress.connect(launcher.set_cursor_progress)
+    launcher.show()
+
+    active_window = [None]
+
+    def on_choice(choice):
+        # Build the chosen kiosk UI
+        if choice == 'atm':
+            window = ATMKioskUI()
+        else:
+            window = KioskUI()
+
+        active_window[0] = window
+
+        # Disconnect from launcher, reconnect to kiosk window
+        tracker.cursor_moved.disconnect(launcher.update_cursor)
+        tracker.cursor_click.disconnect(launcher.set_cursor_click)
+        tracker.cursor_progress.disconnect(launcher.set_cursor_progress)
+
+        tracker.cursor_moved.connect(window.update_cursor)
+        tracker.cursor_click.connect(window.set_cursor_click)
+        tracker.cursor_progress.connect(window.set_cursor_progress)
+        tracker.scroll_gesture.connect(window.scroll_menu)
+
+        window.show()
+        launcher.hide()
+
+    launcher.choice_made.connect(on_choice)
+
     # Execute App
     ret = app.exec_()
-    
+
     # Clean up
     tracker.stop()
     sys.exit(ret)

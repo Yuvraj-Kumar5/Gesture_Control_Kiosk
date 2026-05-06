@@ -6,7 +6,7 @@ from PyQt5.QtWidgets import (
     QGraphicsDropShadowEffect, QStackedWidget, QLineEdit, QSizePolicy
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QPropertyAnimation, QPoint, QEasingCurve
-from PyQt5.QtGui import QPixmap, QColor, QPainter, QPen, QFont
+from PyQt5.QtGui import QPixmap, QColor, QFont
 
 # =============================================================================
 # ASSETS BASE PATH
@@ -119,12 +119,12 @@ QLineEdit {
 #ItemPrice { font-size: 13px; color: #FFC72C; font-weight: 700; }
 #AddBtn {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #DA020E, stop:1 #ff5722);
-    color: white; font-size: 12px; font-weight: 700;
-    padding: 6px; border-radius: 10px;
+    color: white; font-size: 15px; font-weight: 800;
+    padding: 10px 6px; border-radius: 12px;
 }
 #AddBtn:hover {
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #ff1a2e, stop:1 #ff8c00);
-    border: 1.5px solid #FFC72C;
+    border: 2px solid #FFC72C;
 }
 
 /* ── Home screen ── */
@@ -170,37 +170,6 @@ class FloatingLabel(QLabel):
         self._anim.setStartValue(pos)
         self._anim.setEndValue(QPoint(pos.x(), pos.y() - 60))
         self._anim.start()
-
-# =============================================================================
-# Custom gesture cursor
-# =============================================================================
-class GestureCursor(QWidget):
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setFixedSize(44, 44)
-        self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.clicking  = False
-        self.progress  = 0.0
-
-    def set_clicking(self, v):  self.clicking = v;  self.update()
-    def set_progress(self, v):  self.progress = v;  self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        # Outer glow
-        p.setBrush(QColor(255,80,80,140) if self.clicking else QColor(80,180,255,140))
-        p.drawEllipse(0, 0, 44, 44)
-        # Inner dot
-        p.setBrush(QColor(255,30,30,255) if self.clicking else QColor(30,140,255,255))
-        p.drawEllipse(11, 11, 22, 22)
-        # Dwell arc
-        if self.progress > 0:
-            pen = QPen(QColor(255,199,44), 4)
-            p.setPen(pen); p.setBrush(Qt.NoBrush)
-            p.drawArc(3, 3, 38, 38, 90*16, -int(self.progress*360*16))
 
 # =============================================================================
 # Single item card
@@ -338,13 +307,13 @@ class KioskUI(QMainWindow):
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
 
+        # Use hand cursor throughout the kiosk app
+        self.setCursor(Qt.PointingHandCursor)
+
         self._build_home()
         self._build_menu()
         self._build_payment()
         self._build_status()
-
-        self._cursor = GestureCursor(self)
-        self._cursor.hide()
 
     # ── Screen builders ───────────────────────────────────────────────────────
 
@@ -622,15 +591,20 @@ class KioskUI(QMainWindow):
     # ── Key / Cursor slots ────────────────────────────────────────────────────
 
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key_Escape: self.close()
+        if e.key() == Qt.Key_Escape:
+            self.close()
+        elif e.key() in (Qt.Key_Plus, Qt.Key_Equal):
+            import config
+            config.SMOOTH_FACTOR = min(config.SMOOTH_FACTOR + 0.5, 20.0)
+            print(f"[Smooth] Factor increased to: {config.SMOOTH_FACTOR:.1f}")
+        elif e.key() == Qt.Key_Minus:
+            import config
+            config.SMOOTH_FACTOR = max(config.SMOOTH_FACTOR - 0.5, 1.0)
+            print(f"[Smooth] Factor decreased to: {config.SMOOTH_FACTOR:.1f}")
 
-    def update_cursor(self, x, y):
-        self._cursor.show()
-        self._cursor.move(x - 22, y - 22)
-        self._cursor.raise_()
-
-    def set_cursor_click(self, v):    self._cursor.set_clicking(v)
-    def set_cursor_progress(self, v): self._cursor.set_progress(v)
+    def update_cursor(self, x, y):      pass   # overlay removed — system cursor used
+    def set_cursor_click(self, v):      pass
+    def set_cursor_progress(self, v):   pass
 
     def scroll_menu(self, direction: int):
         """direction: +1 = scroll UP (thumbs up), -1 = scroll DOWN (thumbs down)."""

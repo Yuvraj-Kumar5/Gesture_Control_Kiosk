@@ -23,7 +23,7 @@ CAMERA_FPS        = 60      # Request camera FPS (driver may cap it)
 # ---------------------------------------------------------------------------
 YOLO_MODEL        = "yolov8n.pt"   # Nano model — fastest; use yolov8s.pt for accuracy
 YOLO_CONF         = 0.45           # Detection confidence threshold
-YOLO_INTERVAL     = 2              # Run YOLO every N frames (saves CPU)
+YOLO_INTERVAL     = 2              # Run every 2 frames to reduce GPU overhead
 YOLO_ROI_PADDING  = 150            # Pixels to pad around detected person bbox
 
 # ---------------------------------------------------------------------------
@@ -46,20 +46,26 @@ LM_WRIST       = 0
 # ---------------------------------------------------------------------------
 # Smoothing & Stability
 # ---------------------------------------------------------------------------
-SMOOTH_FACTOR       = 3.0   # Higher = smoother but laggier (range: 2–12)
-DEAD_ZONE_PX        = 2     # Ignore movements smaller than this (pixels, screen-space)
-MOVE_THRESHOLD_PX   = 1     # Minimum pixel delta to actually move the mouse
+SMOOTH_FACTOR       = 3.0   # Higher = smoother but laggier (range: 2-12)
+DEAD_ZONE_PX        = 4     # Ignore movements smaller than this — kills idle jitter
+MOVE_THRESHOLD_PX   = 2     # Minimum pixel delta to actually move the mouse
 HISTORY_SIZE        = 5     # Frames of landmark history for consistency check
-MAX_JUMP_PX         = 300   # Discard detections that jump more than this per frame
+MAX_JUMP_PX         = 150   # Discard detections that jump more than this per frame (tighter = fewer edge spikes)
 
 # ---------------------------------------------------------------------------
 # Gesture Detection — Pinch Click
 # ---------------------------------------------------------------------------
-PINCH_START_THRESHOLD   = 30.0    # Pixels distance to start pinch
-PINCH_RELEASE_THRESHOLD = 45.0    # Pixels distance to release pinch
+PINCH_START_THRESHOLD   = 25.0    # Pixels distance to enter pinch (tighter = more deliberate)
+PINCH_RELEASE_THRESHOLD = 35.0    # Pixels distance to release pinch (higher than start = hysteresis)
 CLICK_COOLDOWN_S        = 0.25    # Seconds between consecutive clicks
 STABILITY_THRESHOLD_PX  = 5.0     # Max allowed pixel movement for click stability
-EMA_ALPHA               = 0.3     # Exponential Moving Average factor (0.2-0.4)
+EMA_ALPHA               = 0.18    # Higher = more responsive cursor; lower = smoother (biased toward previous coords)
+
+# ---------------------------------------------------------------------------
+# Dwell Click
+# ---------------------------------------------------------------------------
+DWELL_TIME_S        = 1.0    # Seconds cursor must stay still to trigger dwell click
+DWELL_STABILITY_PX  = 15.0   # Max pixels cursor can move during dwell window
 
 # ---------------------------------------------------------------------------
 # Gesture Detection — Scroll (middle-finger curl)
@@ -72,7 +78,7 @@ SCROLL_SPEED        = 3       # Lines per scroll tick
 # ---------------------------------------------------------------------------
 RCLICK_THRESHOLD    = 0.048
 RCLICK_COOLDOWN_S   = 0.50
-HOLD_CONFIRM_FRAMES = 8       # Frames gesture must be held before triggering (≈0.3 s)
+HOLD_CONFIRM_FRAMES = 8       # Frames gesture must be held before triggering (~0.3 s)
 
 # ---------------------------------------------------------------------------
 # Calibration & Mapping
@@ -84,15 +90,15 @@ CALIB_CIRCLE_R      = 18          # Visual target circle radius (px)
 
 # Margins (Virtual Trackpad)
 # Prevents the user from having to reach the extreme edges of the camera view
-MARGIN_X            = 150   # Pixels to ignore on left/right
-MARGIN_Y            = 150    # Pixels to ignore on top/bottom
+MARGIN_X            = 220   # Ignore camera edges — reduces active zone, eliminates edge lag
+MARGIN_Y            = 220    # Same for vertical
 
 # ---------------------------------------------------------------------------
 # Visualisation & Debug
 # ---------------------------------------------------------------------------
 HEADLESS_MODE       = True     # Disables OpenCV window. Prevents massive lag when minimized.
 DEBUG_MODE          = False
-DISABLE_YOLO        = True
+DISABLE_YOLO        = False    # GPU-accelerated YOLO is fast enough to enable
 
 VIZ_LANDMARK_COLOR  = (0, 255, 120)
 VIZ_BBOX_COLOR      = (255, 200, 0)

@@ -62,9 +62,9 @@ class GestureController:
     """
 
     def __init__(self):
-        # ── Smoothing state ────────────────────────────────────────────
-        self._smooth_x   : float | None = None
-        self._smooth_y   : float | None = None
+        # ── Smoothing state ──────────────────────────────────────────────
+        self._smooth_x : float | None = None
+        self._smooth_y : float | None = None
 
         # ── Consistency / jump rejection ───────────────────────────────
         self._prev_raw_x : float | None = None
@@ -81,10 +81,12 @@ class GestureController:
         self._last_rclick_time = 0.0
 
         # Pinch-to-click State Management
-        self.is_pinched       = False
-        self.prev_pinched     = False
-        self.frozen_x          = None
-        self.frozen_y          = None
+        self.is_pinched              = False
+        self.prev_pinched            = False
+        self.frozen_x                = None
+        self.frozen_y                = None
+        # Timestamp until which cursor is frozen after a click (100ms)
+        self._post_click_freeze_until: float = 0.0
 
         # ── Scroll (Thumbs Up / Down) ──────────────────────────────────
         self._scroll_ref_y        : float | None = None
@@ -147,7 +149,7 @@ class GestureController:
         self._prev_raw_x = raw_sx
         self._prev_raw_y = raw_sy
 
-        # ── Exponential smoothing (EMA) ────────────────────────────────
+        # ── Exponential smoothing (EMA) ───────────────────────────────────
         alpha = getattr(config, 'EMA_ALPHA', 0.3)
         if self._smooth_x is None:
             self._smooth_x = float(raw_sx)
@@ -198,81 +200,95 @@ class GestureController:
 
         # Hysteresis for pinch state
         if not self.is_pinched and pinch_dist_px < getattr(config, 'PINCH_START_THRESHOLD', 30.0):
+            # PINCH START — unlock movement
             self.is_pinched = True
+            self._post_click_freeze_until = 0.0   # cancel any lingering freeze
+            print("[GESTURE] Pinch START")
         elif self.is_pinched and pinch_dist_px > getattr(config, 'PINCH_RELEASE_THRESHOLD', 45.0):
+            # PINCH RELEASE — freeze cursor, fire click, start 100ms hold-off
             self.is_pinched = False
+            if (now - self._last_click_time) > getattr(config, 'CLICK_COOLDOWN_S', 0.25):
+                # Capture freeze position from current smooth coords
+                self.frozen_x = sx
+                self.frozen_y = sy
+                self._post_click_freeze_until = now + 0.10   # 100ms freeze window
+                out.left_click        = True
+                self._last_click_time = now
+                self._state           = GestureState.CLICKING
+                print(f"[GESTURE] Pinch RELEASE → Click fired @ ({sx}, {sy})")
 
-        # Cursor Freeze & Movement Logic
-        if self.is_pinched:
-            # Update frozen coordinates to current position
-            self.frozen_x = sx
-            self.frozen_y = sy
+        # ── Cursor output — respect 100ms post-click freeze ────────────
+        if now < self._post_click_freeze_until:
+            # FROZEN: hold cursor at the captured release position
+            sx = self.frozen_x
+            sy = self.frozen_y
+            self._state = GestureState.CLICKING
+        elif self.is_pinched:
+            # PINCH ACTIVE: cursor tracks hand normally
             self._state = GestureState.HOLDING
+            self.frozen_x = None
+            self.frozen_y = None
         else:
-            # Not pinched: freeze at last known position
-            if self.frozen_x is not None and self.frozen_y is not None:
-                sx = self.frozen_x
-                sy = self.frozen_y
+            # IDLE: free movement
+            if self._state == GestureState.CLICKING:
+                # Freeze window just ended — resume
+                self.frozen_x = None
+                self.frozen_y = None
             self._state = GestureState.IDLE
 
-        # Click Trigger (True -> False transition)
-        if not self.is_pinched and self.prev_pinched:
-            if (now - self._last_click_time) > getattr(config, 'CLICK_COOLDOWN_S', 0.25):
-                # Trigger single left click on release
-                out.left_click = True
-                self._last_click_time = now
-                self._state = GestureState.CLICKING
-
         # ── Right-Click State Machine ──────────────────────────────────
-        if self._state == GestureState.IDLE or self._state == GestureState.HOLDING:
+        if self._state in (GestureState.IDLE, GestureState.HOLDING):
             if rclick_d < config.RCLICK_THRESHOLD:
                 self._rclick_hold_count += 1
                 if self._rclick_hold_count >= config.HOLD_CONFIRM_FRAMES:
                     if (now - self._last_rclick_time) >= config.RCLICK_COOLDOWN_S:
-                        out.right_click      = True
+                        out.right_click        = True
                         self._last_rclick_time = now
                     self._state             = GestureState.RCLICKING
                     self._rclick_hold_count = 0
             else:
                 self._rclick_hold_count = 0
-
         elif self._state == GestureState.RCLICKING:
             if rclick_d >= config.RCLICK_THRESHOLD:
                 self._state = GestureState.IDLE
 
-        # Update output cursor position after freeze logic
+        # Update output cursor position.
+        # tracking=True ONLY when pinching or inside the post-click freeze.
+        # When hand is open the mouse stays put — no drift, no unwanted movement.
         out.cursor_x = sx
         out.cursor_y = sy
-        out.tracking = True
+        out.tracking = self.is_pinched or (now < self._post_click_freeze_until)
 
         # ── Dwell Click Logic ─────────────────────────────────────────
-        dwell_time_required = getattr(config, 'DWELL_TIME_S', 1.0)
-        dwell_stability_px = getattr(config, 'DWELL_STABILITY_PX', 15.0)
-
-        if self._dwell_ref_x is None or self._dwell_ref_y is None:
-            self._dwell_ref_x = sx
-            self._dwell_ref_y = sy
-            self._dwell_start_time = now
-            out.dwell_progress = 0.0
-        else:
-            dist = math.hypot(sx - self._dwell_ref_x, sy - self._dwell_ref_y)
-            if dist > dwell_stability_px:
-                # Reset dwell
-                self._dwell_ref_x = sx
-                self._dwell_ref_y = sy
-                self._dwell_start_time = now
-                out.dwell_progress = 0.0
-            else:
-                elapsed = now - self._dwell_start_time
-                out.dwell_progress = min(1.0, elapsed / dwell_time_required)
-                if elapsed >= dwell_time_required:
-                    if (now - self._last_click_time) > getattr(config, 'CLICK_COOLDOWN_S', 0.25):
-                        out.left_click = True
-                        self._last_click_time = now
-                        self._state = GestureState.CLICKING
-                    # Reset after click
-                    self._dwell_start_time = now
-                    out.dwell_progress = 0.0
+        # DISABLED: dwell click causes unwanted clicks during pinch-to-click workflow.
+        # Re-enable once pinch gesture is fully stable.
+        # dwell_time_required = getattr(config, 'DWELL_TIME_S', 1.0)
+        # dwell_stability_px  = getattr(config, 'DWELL_STABILITY_PX', 15.0)
+        # if self._dwell_ref_x is None or self._dwell_ref_y is None:
+        #     self._dwell_ref_x   = sx
+        #     self._dwell_ref_y   = sy
+        #     self._dwell_start_time = now
+        #     out.dwell_progress  = 0.0
+        # else:
+        #     dist = math.hypot(sx - self._dwell_ref_x, sy - self._dwell_ref_y)
+        #     if dist > dwell_stability_px:
+        #         # Reset dwell
+        #         self._dwell_ref_x      = sx
+        #         self._dwell_ref_y      = sy
+        #         self._dwell_start_time = now
+        #         out.dwell_progress     = 0.0
+        #     else:
+        #         elapsed = now - self._dwell_start_time
+        #         out.dwell_progress = min(1.0, elapsed / dwell_time_required)
+        #         if elapsed >= dwell_time_required:
+        #             if (now - self._last_click_time) > getattr(config, 'CLICK_COOLDOWN_S', 0.25):
+        #                 out.left_click         = True
+        #                 self._last_click_time  = now
+        #                 self._state            = GestureState.CLICKING
+        #             # Reset after click
+        #             self._dwell_start_time = now
+        #             out.dwell_progress     = 0.0
+        out.dwell_progress = 0.0   # Always zero while dwell is disabled
 
         # ── Thumbs Up / Down Scroll ────────────────────────────────────
         # Only trigger scroll when not pinching/clicking
@@ -338,19 +354,20 @@ class GestureController:
 
     def reset(self):
         """Reset all state (e.g., after calibration)."""
-        self._smooth_x          = None
-        self._smooth_y          = None
-        self._prev_raw_x        = None
-        self._prev_raw_y        = None
+        self._smooth_x                = None
+        self._smooth_y                = None
+        self._prev_raw_x              = None
+        self._prev_raw_y              = None
         self._history.clear()
-        self._state             = GestureState.IDLE
-        self.is_pinched         = False
-        self.frozen_x           = None
-        self.frozen_y           = None
-        self._miss_count        = 0
-        self._scroll_ref_y      = None
-        self._dwell_ref_x       = None
-        self._dwell_ref_y       = None
+        self._state                   = GestureState.IDLE
+        self.is_pinched               = False
+        self.frozen_x                 = None
+        self.frozen_y                 = None
+        self._post_click_freeze_until = 0.0
+        self._miss_count              = 0
+        self._scroll_ref_y            = None
+        self._dwell_ref_x             = None
+        self._dwell_ref_y             = None
 
 
 # ─── Output Container ────────────────────────────────────────────────────────

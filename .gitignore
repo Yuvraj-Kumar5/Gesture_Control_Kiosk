@@ -1,0 +1,64 @@
+# =============================================================================
+# .gitignore — Gesture-Controlled Kiosk Project
+# =============================================================================
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+myenv/
+venv/
+env/
+.venv/
+
+# IDE & Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS Files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Large model files (download automatically on first run)
+*.pt
+*.task
+
+# Calibration data (auto-generated per machine)
+calibration.json
+
+# Logs & temp
+*.log
+*.tmp
+*.bak
+
+# GitHub automation scripts (not part of project logic)
+github_push.py
+github_init.py
+
+# Project reports / documents (not source code)
+*.docx
+*.pdf
+
+# CUDA / GPU cache
+*.nv-fatbin
+*.ptx
+
+# Jupyter notebooks
+.ipynb_checkpoints/
+
+# Environment variables
+.env
+.env.local
